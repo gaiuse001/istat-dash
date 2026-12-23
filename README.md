@@ -14,7 +14,7 @@
 - **GPU**：读取 `devfreq` 当前频率与活动估算（如 Adreno）；无 `devfreq` 时显示「不可用」
 - **温度**：全部 `thermal_zone` 传感器，自动优先展示集群 / GPU / 电池等关键项，可展开全部
 - **电池**：电量、充放电状态、温度、电压与限充区间可视化（8se 的 50–85% 限充；无电池信息时显示「不可用」）
-- **网络**：主网卡（优先 `wlan0`，否则首个非虚拟网卡）实时收发速率与累计流量
+- **网络**：主网卡（优先 `wlan0`，否则使用默认路由网卡，再退回首个非虚拟网卡）实时收发速率与累计流量
 - **磁盘**：读写速率与容量占用
 - **接口**：`GET /api/stats` 返回完整 JSON 快照，每 2 秒更新；页面每 2 秒轮询
 - **监听**：双栈 `[::]:8744`（IPv4 + IPv6）或绑定失败时回退 `0.0.0.0:8744`
@@ -79,7 +79,7 @@ docker compose down               # 停止并删除容器（镜像保留）
 | 温度 | `/host/sys/class/thermal/thermal_zone*` | 以厂商 `type` 命名展示 |
 | 电池 | `/host/sys/class/power_supply/qcom-battery` | 8se 专用；普通主机/NAS 无此节点时显示「不可用」 |
 | GPU | `/host/sys/class/devfreq/*` | 名称含 `gpu` 的 devfreq 设备（如 8se 的 Adreno 616，型号字段为固定值）；无则显示「不可用」 |
-| 网络 | `/proc/net/dev` | 忽略 `lo` 与 docker/veth/bridge 等虚拟接口；`wlan0` 优先 |
+| 网络 | `/proc/net/dev` | 忽略 `lo` 与 docker/veth/bridge 等虚拟接口；优先 `wlan0`，否则选默认路由网卡（`/proc/net/route`） |
 | 磁盘 | `/proc/diskstats` + `statvfs("/")` | 读写速率按 mmcblk/sd 设备统计，容量为容器根文件系统所在分区 |
 
 **在普通 Linux / NAS 上**：进程排行、CPU、内存、温度、网络、磁盘均可正常显示；电池和 GPU devfreq 通常不存在，对应卡片会显示「不可用」，温度传感器数量因机型而异。8se 专属的电池限充区间和 Adreno GPU 信息只在 8se 上出现。

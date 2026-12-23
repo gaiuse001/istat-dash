@@ -261,7 +261,17 @@ class Sampler:
                 parts = data.split()
                 if len(parts) > 8:
                     cur[name] = (int(parts[0]), int(parts[8]))
-            primary = "wlan0" if "wlan0" in cur else (next(iter(cur), ""))
+            route_if = ""
+            try:
+                with open("/proc/net/route", "r") as f:
+                    for line in f.readlines()[1:]:
+                        parts = line.split()
+                        if len(parts) > 1 and parts[1] == "00000000" and parts[0] in cur:
+                            route_if = parts[0]
+                            break
+            except Exception:
+                pass
+            primary = "wlan0" if "wlan0" in cur else (route_if or next(iter(cur), ""))
             if primary:
                 rx_bps = tx_bps = 0.0
                 prev = self.prev_net.get(primary)

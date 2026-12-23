@@ -225,7 +225,7 @@
       </div>
       <div>
         <h1 id="hostname">sirius</h1>
-        <div class="sub" id="subtitle">8se · Debian GNU/Linux 13 · aarch64</div>
+        <div class="sub" id="subtitle">Linux</div>
       </div>
     </div>
     <div class="status">
@@ -724,7 +724,7 @@
   function renderAll(s){
     var sys = s.system || {};
     $("hostname").textContent = sys.hostname || "sirius";
-    $("subtitle").textContent = "8se · Debian GNU/Linux 13 · " + (sys.arch || "aarch64") + " · 内核 " + (sys.kernel || "--");
+    $("subtitle").textContent = "Linux · " + (sys.arch || "--") + " · 内核 " + (sys.kernel || "--");
     $("uptime").textContent = fmtUptime(sys.uptime);
     var load = sys.load || [0, 0, 0];
     $("cpuHint").textContent = "负载 " + load.map(function(x){ return Number(x).toFixed(2); }).join("  ");
