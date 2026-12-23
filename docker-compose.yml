@@ -1,0 +1,20 @@
+services:
+  istat-dash:
+    build: .
+    image: istat-dash:1.0
+    container_name: istat-web-mise
+    restart: unless-stopped
+    network_mode: host
+    pid: host
+    uts: host
+    environment:
+      PORT: "8744"
+      HOST_SYS: "/host/sys"
+    volumes:
+      - /sys:/host/sys:ro
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8744/api/stats', timeout=2)"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s

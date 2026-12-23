@@ -1,0 +1,11 @@
+.git
+.gitignore
+.dockerignore
+__pycache__
+*.pyc
+*.pyo
+*.bak-*
+.DS_Store
+README.md
+docs
+docker-compose.yml

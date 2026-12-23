@@ -321,7 +321,7 @@
           <circle class="ring-bar" id="gpuRing" cx="60" cy="60" r="50" transform="rotate(-90 60 60)" stroke="var(--purple)"/>
         </svg>
         <div class="center">
-          <div class="big"><span id="gpuAct">0</span><small>%</small></div>
+          <div class="big"><span id="gpuAct">0</span><small id="gpuUnit">%</small></div>
           <div class="cap">活动 · 频率估算</div>
         </div>
       </div>
@@ -362,7 +362,7 @@
           <circle class="ring-bar" id="battRing" cx="60" cy="60" r="50" transform="rotate(-90 60 60)" stroke="var(--yellow)"/>
         </svg>
         <div class="center">
-          <div class="big"><span id="battPct">0</span><small>%</small></div>
+          <div class="big"><span id="battPct">0</span><small id="battUnit">%</small></div>
           <div class="cap" id="battState">--</div>
         </div>
       </div>
@@ -630,7 +630,22 @@
   }
 
   function renderBatt(b){
-    if (!b) return;
+    if (!b){
+      setRing($("battRing"), 0, "#ffd60a");
+      $("battPct").textContent = "—";
+      $("battUnit").textContent = "";
+      $("battState").textContent = "不可用";
+      $("battTemp").textContent = "电池温度 --";
+      $("battVolt").textContent = "--";
+      $("limitText").textContent = "--";
+      $("limitZone").style.display = "none";
+      $("limitMarker").style.display = "none";
+      $("limitNote").textContent = "当前主机无电池信息";
+      return;
+    }
+    $("battUnit").textContent = "%";
+    $("limitZone").style.display = "";
+    $("limitMarker").style.display = "";
     var cap = clamp(b.capacity, 0, 100);
     var status = b.status || "";
     var endLim = (b.end_limit != null) ? b.end_limit : 100;
@@ -680,10 +695,20 @@
   }
 
   function renderGpu(g){
-    if (!g) return;
+    if (!g || g.cur_mhz == null){
+      setRing($("gpuRing"), 0, "#bf5af2");
+      $("gpuModel").textContent = "不可用";
+      $("gpuAct").textContent = "—";
+      $("gpuUnit").textContent = "";
+      $("gpuFreq").textContent = "—";
+      $("gpuMax").textContent = "—";
+      $("gpuGov").textContent = "当前主机无 GPU 调频信息";
+      return;
+    }
     $("gpuModel").textContent = g.model || "GPU";
     setRing($("gpuRing"), g.activity, "#bf5af2");
     $("gpuAct").textContent = Math.round(g.activity || 0);
+    $("gpuUnit").textContent = "%";
     $("gpuFreq").textContent = g.cur_mhz + " MHz";
     $("gpuMax").textContent = g.max_mhz + " MHz";
     $("gpuGov").textContent = "调频策略 " + (g.governor || "--") + " · " + g.min_mhz + "–" + g.max_mhz + " MHz";
@@ -717,10 +742,16 @@
     renderDisk(s.disk || {});
     renderProcs(s.proc || {});
 
-    var g = s.gpu || {activity: 0};
-    renderGpu(s.gpu || {});
-    hist.gpu.push(g.activity || 0); if (hist.gpu.length > HIST) hist.gpu.shift();
-    drawSpark($("gpuLine"), $("gpuArea"), hist.gpu, "#bf5af2", {min: 0, max: 100});
+    renderGpu(s.gpu || null);
+    if (s.gpu){
+      var g = s.gpu;
+      hist.gpu.push(g.activity || 0); if (hist.gpu.length > HIST) hist.gpu.shift();
+      drawSpark($("gpuLine"), $("gpuArea"), hist.gpu, "#bf5af2", {min: 0, max: 100});
+    } else {
+      hist.gpu = [];
+      $("gpuLine").setAttribute("d", "");
+      $("gpuArea").setAttribute("d", "");
+    }
 
     renderTemps(s.temps || []);
     renderBatt(s.battery);
