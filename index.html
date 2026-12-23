@@ -1,0 +1,775 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sirius · 性能监控</title>
+<style>
+  :root{
+    --text:#f5f5f7;
+    --muted:rgba(235,235,245,.56);
+    --dim:rgba(235,235,245,.34);
+    --cyan:#32d7ff;
+    --green:#30d158;
+    --purple:#bf5af2;
+    --orange:#ff9f0a;
+    --yellow:#ffd60a;
+    --blue:#0a84ff;
+    --radius:22px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","PingFang SC","Helvetica Neue",Arial,sans-serif;
+    background:
+      radial-gradient(1200px 800px at 12% -10%, rgba(10,132,255,.16), transparent 55%),
+      radial-gradient(1000px 700px at 100% 0%, rgba(191,90,242,.12), transparent 55%),
+      radial-gradient(900px 600px at 50% 120%, rgba(48,209,88,.08), transparent 60%),
+      #07090c;
+    color:var(--text);
+    min-height:100vh;
+    -webkit-font-smoothing:antialiased;
+    padding:22px 26px 26px;
+  }
+  .wrap{max-width:1480px;margin:0 auto}
+
+  /* ---------- Top bar ---------- */
+  .topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:2px 4px;flex-wrap:wrap}
+  .brand{display:flex;align-items:center;gap:14px}
+  .brand-icon{
+    width:44px;height:44px;border-radius:14px;display:flex;align-items:center;justify-content:center;
+    background:linear-gradient(160deg,#1b2430,#10151c);
+    border:1px solid rgba(255,255,255,.08);
+    box-shadow:0 8px 20px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.07);
+    color:var(--cyan);
+  }
+  .brand-icon svg{width:24px;height:24px;display:block}
+  h1{margin:0;font-size:22px;font-weight:650;letter-spacing:-.01em;line-height:1.15}
+  .sub{margin-top:4px;font-size:12px;color:var(--muted);letter-spacing:.02em}
+  .status{
+    display:flex;align-items:center;gap:12px;font-size:12.5px;color:var(--muted);
+    font-variant-numeric:tabular-nums;
+    background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06);
+    padding:9px 14px;border-radius:14px;
+  }
+  .live{display:flex;align-items:center;gap:7px;color:var(--text)}
+  .live i{width:7px;height:7px;border-radius:50%;background:#30d158;box-shadow:0 0 8px #30d158;animation:pulse 2.2s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  body.offline .live i{background:#ff453a;box-shadow:0 0 8px #ff453a;animation:none}
+  body.offline .live{color:#ff6961}
+  .divider{width:1px;height:12px;background:rgba(255,255,255,.12)}
+  .clock{color:var(--text);font-weight:500;min-width:66px}
+
+  /* ---------- Grid & cards ---------- */
+  .grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:16px;margin-top:18px}
+  .card{
+    position:relative;border-radius:var(--radius);
+    background:linear-gradient(180deg, rgba(30,35,44,.74), rgba(16,20,26,.80));
+    border:1px solid rgba(255,255,255,.07);
+    box-shadow:0 18px 40px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.06);
+    padding:17px 20px 16px;
+    overflow:hidden;
+    min-height:312px;
+    display:flex;flex-direction:column;
+  }
+  .card::after{
+    content:"";position:absolute;inset:0;border-radius:var(--radius);pointer-events:none;
+    background:radial-gradient(120% 80% at 0% 0%, rgba(255,255,255,.035), transparent 55%);
+  }
+  .card.cpu{grid-column:span 6}
+  .card.mem{grid-column:span 3}
+  .card.gpu{grid-column:span 3}
+  .card.temp{grid-column:span 6}
+  .card.batt{grid-column:span 3}
+  .card.net{grid-column:span 3}
+
+  .head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;gap:10px;min-height:22px}
+  .title{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:650;letter-spacing:.1em;text-transform:uppercase;color:rgba(235,235,245,.84)}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--c,var(--cyan));box-shadow:0 0 10px var(--c,var(--cyan));display:inline-block}
+  .hint{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .head-right{display:flex;align-items:center;gap:10px}
+  .toggle{
+    font:inherit;font-size:11px;color:var(--muted);background:rgba(255,255,255,.05);
+    border:1px solid rgba(255,255,255,.08);padding:3px 10px;border-radius:999px;cursor:pointer;transition:.2s;white-space:nowrap;
+  }
+  .toggle:hover{color:var(--text);background:rgba(255,255,255,.1)}
+
+  /* ---------- Gauge / ring ---------- */
+  .gauge{position:relative;width:150px;height:150px;flex:0 0 auto}
+  .gauge.sm{width:124px;height:124px}
+  .gauge.center-gauge{margin:0 auto}
+  .gauge svg{width:100%;height:100%;display:block}
+  .ring-track{fill:none;stroke:rgba(255,255,255,.07);stroke-width:9}
+  .ring-bar{fill:none;stroke-width:9;stroke-linecap:round;transition:stroke-dashoffset .8s cubic-bezier(.22,.8,.3,1),stroke .4s;stroke-dasharray:314.16;stroke-dashoffset:314.16}
+  .gauge .center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;pointer-events:none}
+  .gauge .big{font-size:35px;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1;display:flex;align-items:baseline}
+  .gauge .big small{font-size:14px;font-weight:500;color:var(--muted);margin-left:1px}
+  .gauge.sm .big{font-size:29px}
+  .gauge .cap{font-size:10.5px;color:var(--muted);letter-spacing:.02em}
+
+  /* ---------- CPU ---------- */
+  .cpu-top{display:flex;gap:20px;align-items:center;flex:1;min-height:0}
+  .cores{flex:1;display:grid;grid-template-columns:1fr 1fr;gap:11px 20px;align-content:center}
+  .core .row{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;margin-bottom:4px}
+  .core .row b{color:var(--text);font-weight:550}
+  .meter{height:5px;border-radius:4px;background:rgba(255,255,255,.07);overflow:hidden}
+  .meter i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,#0a84ff,#32d7ff);transition:width .6s ease}
+  .clusters{display:flex;gap:10px;margin-top:10px}
+  .chip{
+    flex:1;display:flex;align-items:center;gap:8px;padding:7px 11px;border-radius:12px;
+    background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.055);
+    font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;
+  }
+  .chip b{margin-left:auto;color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+  .chip em{font-style:normal;color:var(--dim);font-size:10px;overflow:hidden;text-overflow:ellipsis}
+
+  /* ---------- Sparklines ---------- */
+  .spark{width:100%;height:52px;margin-top:10px;display:block;flex:0 0 auto}
+  .spark .line{fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:stroke .4s}
+  .spark .area{stroke:none;opacity:.16;transition:fill .4s}
+
+  /* ---------- Memory ---------- */
+  .mem .gauge{width:120px;height:120px;margin:2px auto 8px}
+  .mem-used{text-align:center;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;margin-bottom:2px}
+  .mem-used b{color:var(--text);font-weight:550}
+  .stack{display:flex;height:8px;border-radius:5px;overflow:hidden;background:rgba(255,255,255,.07);margin:9px 0 8px}
+  .stack i{display:block;height:100%;transition:width .6s ease}
+  .stack .used{background:linear-gradient(90deg,#248a3d,#30d158);width:0}
+  .stack .cache{background:rgba(48,209,88,.34);width:0}
+  .legend{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .legend b{color:var(--text);font-weight:550;margin-left:3px}
+  .lg{display:inline-block;width:7px;height:7px;border-radius:2px;margin-right:5px;vertical-align:middle}
+  .lg.used{background:#30d158}
+  .lg.cache{background:rgba(48,209,88,.34)}
+  .divider-h{height:1px;background:rgba(255,255,255,.06);margin:11px 0 9px}
+  .mini-row{display:grid;grid-template-columns:50px 1fr auto;align-items:center;gap:8px;font-size:11px;color:var(--muted);margin-bottom:8px;font-variant-numeric:tabular-nums}
+  .mini-row:last-child{margin-bottom:0}
+  .mini-row b{color:var(--text);font-weight:500;font-size:11px;white-space:nowrap}
+  .meter.sm{height:5px}
+  .meter.swap i{background:linear-gradient(90deg,#0a84ff,#5ac8fa)}
+  .meter.disk i{background:linear-gradient(90deg,#ff9f0a,#ffd60a)}
+
+  /* ---------- Process lists ---------- */
+  .procs{margin-top:11px;padding-top:9px;border-top:1px solid rgba(255,255,255,.06)}
+  .procs-cap{font-size:10px;letter-spacing:.04em;color:var(--dim);margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .proc-list{display:flex;flex-direction:column;gap:5px}
+  .proc{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:11.5px;line-height:1.35;color:var(--muted)}
+  .proc span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .proc b{flex:0 0 auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-weight:500;font-size:11px;font-variant-numeric:tabular-nums;color:var(--text)}
+
+  /* ---------- GPU ---------- */
+  .kv-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+  .kv-grid div{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.05);border-radius:12px;padding:7px 10px;display:flex;flex-direction:column;gap:2px}
+  .kv-grid span{font-size:10px;color:var(--muted);letter-spacing:.03em}
+  .kv-grid b{font-size:13.5px;font-weight:600;font-variant-numeric:tabular-nums}
+  .kv-foot{font-size:10px;color:var(--dim);margin-top:8px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  /* ---------- Temperatures ---------- */
+  .temps{display:grid;grid-template-columns:1fr 1fr;gap:11px 28px}
+  .temps.extra{display:none;margin-top:11px;padding-top:11px;border-top:1px solid rgba(255,255,255,.06);max-height:186px;overflow:auto}
+  .temps.extra.open{display:grid}
+  .temps.extra::-webkit-scrollbar{width:5px}
+  .temps.extra::-webkit-scrollbar-thumb{background:rgba(255,255,255,.14);border-radius:3px}
+  .trow{display:grid;grid-template-columns:86px 1fr 52px;align-items:center;gap:10px;font-size:12px}
+  .tname{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tbar{height:6px;border-radius:3px;background:rgba(255,255,255,.07);overflow:hidden}
+  .tbar i{display:block;height:100%;border-radius:3px;transition:width .6s ease}
+  .tval{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+  .temp-foot{margin-top:auto;padding-top:10px;font-size:10px;color:var(--dim);text-align:right;letter-spacing:.02em}
+
+  /* ---------- Battery ---------- */
+  .batt-temp{text-align:center;font-size:11.5px;color:var(--muted);margin-top:6px;font-variant-numeric:tabular-nums}
+  .limit-wrap{margin-top:auto;padding-top:12px}
+  .limit-labels{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:8px}
+  .limit-labels b{color:var(--text);font-weight:550;font-variant-numeric:tabular-nums}
+  .limitbar{position:relative;height:8px;border-radius:5px;background:rgba(255,255,255,.08)}
+  .limitbar .zone{position:absolute;top:0;bottom:0;left:50%;width:35%;background:rgba(48,209,88,.28);border-left:1px solid rgba(48,209,88,.7);border-right:1px solid rgba(48,209,88,.7);border-radius:3px}
+  .limitbar .marker{position:absolute;top:-4px;bottom:-4px;left:0;width:3px;margin-left:-1.5px;border-radius:2px;background:#fff;box-shadow:0 0 8px rgba(255,255,255,.85);transition:left .6s ease}
+  .limit-note{font-size:10px;color:var(--dim);margin-top:8px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  /* ---------- Network ---------- */
+  .net-speeds{display:flex;flex-direction:column;gap:11px;margin-top:4px}
+  .net-item{display:flex;align-items:center;gap:11px}
+  .net-item .arr{width:30px;height:30px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:650;flex:0 0 auto}
+  .down .arr{background:rgba(10,132,255,.16);color:#5ac8fa}
+  .up .arr{background:rgba(48,209,88,.14);color:#30d158}
+  .net-label{font-size:10px;color:var(--muted);letter-spacing:.03em}
+  .net-val{font-size:19px;font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums;line-height:1.18}
+  .net .spark{margin-top:auto;height:64px;margin-bottom:2px}
+  .net-total{font-size:10.5px;color:var(--dim);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  .foot{margin-top:15px;text-align:center;font-size:10.5px;color:var(--dim);letter-spacing:.04em}
+
+  /* ---------- Responsive ---------- */
+  @media (max-width:1150px){
+    .card.cpu,.card.temp{grid-column:span 12}
+    .card.mem,.card.gpu,.card.batt,.card.net{grid-column:span 6}
+    .card{min-height:280px}
+  }
+  @media (max-width:720px){
+    body{padding:16px 14px}
+    .card.mem,.card.gpu,.card.batt,.card.net{grid-column:span 12}
+    .topbar{align-items:flex-start}
+    .status{font-size:11px;padding:7px 10px;gap:8px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M2 12h4l2.5-7 5 14 2.5-7H22"/>
+        </svg>
+      </div>
+      <div>
+        <h1 id="hostname">sirius</h1>
+        <div class="sub" id="subtitle">8se · Debian GNU/Linux 13 · aarch64</div>
+      </div>
+    </div>
+    <div class="status">
+      <span class="live"><i></i><span id="liveText">实时</span></span>
+      <span class="divider"></span>
+      <span class="clock" id="clock">--:--:--</span>
+      <span class="divider"></span>
+      <span id="uptime">运行 --</span>
+    </div>
+  </header>
+
+  <main class="grid">
+    <!-- CPU -->
+    <section class="card cpu">
+      <div class="head">
+        <div class="title"><i class="dot" style="--c:var(--cyan)"></i>CPU</div>
+        <div class="hint" id="cpuHint">负载 --</div>
+      </div>
+      <div class="cpu-top">
+        <div class="gauge">
+          <svg viewBox="0 0 120 120">
+            <circle class="ring-track" cx="60" cy="60" r="50"/>
+            <circle class="ring-bar" id="cpuRing" cx="60" cy="60" r="50" transform="rotate(-90 60 60)" stroke="var(--cyan)"/>
+          </svg>
+          <div class="center">
+            <div class="big"><span id="cpuPct">0</span><small>%</small></div>
+            <div class="cap">总使用率</div>
+          </div>
+        </div>
+        <div class="cores" id="cores"></div>
+      </div>
+      <div class="clusters" id="clusters"></div>
+      <svg class="spark" viewBox="0 0 300 50" preserveAspectRatio="none">
+        <path class="area" id="cpuArea"/>
+        <path class="line" id="cpuLine"/>
+      </svg>
+      <div class="procs">
+        <div class="procs-cap">CPU 占用前 5</div>
+        <div class="proc-list" id="cpuProcs"></div>
+      </div>
+    </section>
+
+    <!-- Memory -->
+    <section class="card mem">
+      <div class="head">
+        <div class="title"><i class="dot" style="--c:var(--green)"></i>内存</div>
+        <div class="hint" id="memHint">--</div>
+      </div>
+      <div class="gauge center-gauge">
+        <svg viewBox="0 0 120 120">
+          <circle class="ring-track" cx="60" cy="60" r="50"/>
+          <circle class="ring-bar" id="memRing" cx="60" cy="60" r="50" transform="rotate(-90 60 60)" stroke="var(--green)"/>
+        </svg>
+        <div class="center">
+          <div class="big"><span id="memPct">0</span><small>%</small></div>
+          <div class="cap">已用</div>
+        </div>
+      </div>
+      <div class="mem-used" id="memUsed">已用 -- / --</div>
+      <div class="stack" id="memStack"><i class="used"></i><i class="cache"></i></div>
+      <div class="legend">
+        <span><i class="lg used"></i>已用<b id="memUsedVal">--</b></span>
+        <span><i class="lg cache"></i>缓存<b id="memCacheVal">--</b></span>
+      </div>
+      <div class="divider-h"></div>
+      <div class="mini">
+        <div class="mini-row">
+          <span>交换空间</span>
+          <div class="meter sm swap"><i id="swapBar" style="width:0"></i></div>
+          <b id="swapVal">--</b>
+        </div>
+        <div class="mini-row">
+          <span>存储空间</span>
+          <div class="meter sm disk"><i id="diskBar" style="width:0"></i></div>
+          <b id="diskVal">--</b>
+        </div>
+      </div>
+      <div class="procs">
+        <div class="procs-cap">内存占用前 5</div>
+        <div class="proc-list" id="memProcs"></div>
+      </div>
+    </section>
+
+    <!-- GPU -->
+    <section class="card gpu">
+      <div class="head">
+        <div class="title"><i class="dot" style="--c:var(--purple)"></i>GPU</div>
+        <div class="hint" id="gpuModel">Adreno 616</div>
+      </div>
+      <div class="gauge center-gauge sm">
+        <svg viewBox="0 0 120 120">
+          <circle class="ring-track" cx="60" cy="60" r="50"/>
+          <circle class="ring-bar" id="gpuRing" cx="60" cy="60" r="50" transform="rotate(-90 60 60)" stroke="var(--purple)"/>
+        </svg>
+        <div class="center">
+          <div class="big"><span id="gpuAct">0</span><small>%</small></div>
+          <div class="cap">活动 · 频率估算</div>
+        </div>
+      </div>
+      <div class="kv-grid">
+        <div><span>当前频率</span><b id="gpuFreq">-- MHz</b></div>
+        <div><span>频率上限</span><b id="gpuMax">-- MHz</b></div>
+      </div>
+      <div class="kv-foot" id="gpuGov">调频策略 --</div>
+      <svg class="spark" viewBox="0 0 300 50" preserveAspectRatio="none">
+        <path class="area" id="gpuArea"/>
+        <path class="line" id="gpuLine"/>
+      </svg>
+    </section>
+
+    <!-- Temperatures -->
+    <section class="card temp">
+      <div class="head">
+        <div class="title"><i class="dot" style="--c:var(--orange)"></i>温度</div>
+        <div class="head-right">
+          <span class="hint" id="tempHint">最高 --</span>
+          <button class="toggle" id="tempToggle" type="button">全部</button>
+        </div>
+      </div>
+      <div class="temps primary" id="tempsPrimary"></div>
+      <div class="temps extra" id="tempsExtra"></div>
+      <div class="temp-foot" id="tempFoot">thermal_zone · 实时传感器</div>
+    </section>
+
+    <!-- Battery -->
+    <section class="card batt">
+      <div class="head">
+        <div class="title"><i class="dot" style="--c:var(--yellow)"></i>电池</div>
+        <div class="hint" id="battVolt">-- V</div>
+      </div>
+      <div class="gauge center-gauge sm">
+        <svg viewBox="0 0 120 120">
+          <circle class="ring-track" cx="60" cy="60" r="50"/>
+          <circle class="ring-bar" id="battRing" cx="60" cy="60" r="50" transform="rotate(-90 60 60)" stroke="var(--yellow)"/>
+        </svg>
+        <div class="center">
+          <div class="big"><span id="battPct">0</span><small>%</small></div>
+          <div class="cap" id="battState">--</div>
+        </div>
+      </div>
+      <div class="batt-temp" id="battTemp">电池温度 --</div>
+      <div class="limit-wrap">
+        <div class="limit-labels"><span>限充区间</span><b id="limitText">--</b></div>
+        <div class="limitbar">
+          <div class="zone" id="limitZone"></div>
+          <div class="marker" id="limitMarker"></div>
+        </div>
+        <div class="limit-note" id="limitNote">--</div>
+      </div>
+    </section>
+
+    <!-- Network -->
+    <section class="card net">
+      <div class="head">
+        <div class="title"><i class="dot" style="--c:var(--blue)"></i>网络</div>
+        <div class="hint" id="netIface">--</div>
+      </div>
+      <div class="net-speeds">
+        <div class="net-item down">
+          <span class="arr">↓</span>
+          <div><div class="net-label">下载</div><div class="net-val" id="netDown">0 B/s</div></div>
+        </div>
+        <div class="net-item up">
+          <span class="arr">↑</span>
+          <div><div class="net-label">上传</div><div class="net-val" id="netUp">0 B/s</div></div>
+        </div>
+      </div>
+      <svg class="spark netspark" viewBox="0 0 300 50" preserveAspectRatio="none">
+        <path class="area" id="rxArea"/>
+        <path class="line" id="rxLine"/>
+        <path class="area" id="txArea"/>
+        <path class="line" id="txLine"/>
+      </svg>
+      <div class="net-total" id="netTotal">累计 ↓ -- · ↑ --</div>
+    </section>
+  </main>
+
+  <footer class="foot">istat-dash · Docker · 每 2 秒刷新 · 数据源 /proc &amp; /sys</footer>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  var $ = function(id){ return document.getElementById(id); };
+  var RING_C = 2 * Math.PI * 50;
+  var HIST = 60;
+  var hist = { cpu: [], gpu: [], rx: [], tx: [] };
+  var tempAll = false;
+  var lastData = null;
+  var coreBuilt = false;
+  var clusterBuilt = false;
+
+  var TEMP_NAMES = {
+    "cluster0-thermal": "CPU 集群 0",
+    "cluster1-thermal": "CPU 集群 1",
+    "gpu0-thermal": "GPU 0",
+    "gpu1-thermal": "GPU 1",
+    "qcom-battery": "电池",
+    "pm660-thermal": "PMIC 电源",
+    "pm660l-thermal": "PMIC L",
+    "wlan-thermal": "WiFi 模块",
+    "modem-thermal": "基带",
+    "mem-thermal": "内存",
+    "aoss0-thermal": "AOSS 0",
+    "aoss1-thermal": "AOSS 1",
+    "camera-thermal": "相机",
+    "video-thermal": "视频",
+    "q6-modem-thermal": "DSP 调制解调器",
+    "q6-hvx-thermal": "DSP HVX"
+  };
+  var PRIMARY_ORDER = [
+    "cluster0-thermal", "cluster1-thermal", "gpu0-thermal", "gpu1-thermal",
+    "qcom-battery", "pm660-thermal", "wlan-thermal", "modem-thermal"
+  ];
+
+  function clamp(v, a, b){ return Math.max(a, Math.min(b, v)); }
+
+  function setRing(el, pct, color){
+    if (!el) return;
+    pct = clamp(pct || 0, 0, 100);
+    el.style.strokeDasharray = RING_C.toFixed(2);
+    el.style.strokeDashoffset = (RING_C * (1 - pct / 100)).toFixed(2);
+    if (color) el.style.stroke = color;
+  }
+
+  function drawSpark(lineEl, areaEl, vals, color, opts){
+    opts = opts || {};
+    var W = 300, H = 50;
+    if (!vals.length){
+      lineEl.setAttribute("d", "");
+      areaEl.setAttribute("d", "");
+      return;
+    }
+    var min = (opts.min != null) ? opts.min : 0;
+    var max = opts.max;
+    if (max == null){
+      var m = vals.reduce(function(a, b){ return Math.max(a, b); }, opts.floor != null ? opts.floor : 1);
+      max = m * 1.15;
+    }
+    if (max <= min) max = min + 1;
+    var n = vals.length;
+    var d = "";
+    for (var i = 0; i < n; i++){
+      var x = (n === 1) ? W : (i / (n - 1)) * W;
+      var c = clamp(vals[i], min, max);
+      var y = H - 3 - ((c - min) / (max - min)) * (H - 8);
+      d += (i === 0 ? "M" : "L") + x.toFixed(1) + " " + y.toFixed(1) + " ";
+    }
+    lineEl.setAttribute("d", d);
+    lineEl.style.stroke = color;
+    areaEl.setAttribute("d", d + "L " + W + " " + H + " L 0 " + H + " Z");
+    areaEl.style.fill = color;
+  }
+
+  function fmtBytes(b){
+    if (b == null || isNaN(b)) return "--";
+    var u = ["B", "KB", "MB", "GB", "TB"];
+    var i = 0, v = Number(b);
+    while (v >= 1024 && i < u.length - 1){ v /= 1024; i++; }
+    var s = (i === 0 || v >= 100) ? v.toFixed(0) : (v >= 10 ? v.toFixed(1) : v.toFixed(2));
+    return s + " " + u[i];
+  }
+
+  function fmtRate(bps){
+    if (bps == null || isNaN(bps)) return "--";
+    if (bps < 1024) return Math.round(bps) + " B/s";
+    if (bps < 1048576) return (bps / 1024).toFixed(bps / 1024 >= 100 ? 0 : 1) + " KB/s";
+    return (bps / 1048576).toFixed(2) + " MB/s";
+  }
+
+  function fmtKB(kb){
+    if (kb == null) return "--";
+    if (kb >= 1048576) return (kb / 1048576).toFixed(1) + " GB";
+    if (kb >= 1024) return Math.round(kb / 1024) + " MB";
+    return Math.round(kb) + " KB";
+  }
+
+  function fmtUptime(sec){
+    sec = Math.floor(sec || 0);
+    var d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
+    if (d > 0) return "运行 " + d + " 天 " + h + " 小时";
+    if (h > 0) return "运行 " + h + " 小时 " + m + " 分";
+    return "运行 " + m + " 分钟";
+  }
+
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, function(ch){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch];
+    });
+  }
+
+  function renderProcList(id, list, type){
+    var box = $(id);
+    if (!list || !list.length){
+      box.innerHTML = '<div class="proc"><span>暂无数据</span></div>';
+      return;
+    }
+    box.innerHTML = list.map(function(p){
+      var val = type === "cpu"
+        ? (p.cpu >= 100 ? Math.round(p.cpu).toString() : Number(p.cpu || 0).toFixed(1)) + "%"
+        : fmtBytes(p.rss);
+      return '<div class="proc" title="PID ' + escapeHtml(p.pid) + '"><span>' +
+        escapeHtml(p.name) + '</span><b>' + val + '</b></div>';
+    }).join("");
+  }
+
+  function renderProcs(p){
+    p = p || {};
+    renderProcList("cpuProcs", p.top, "cpu");
+    renderProcList("memProcs", p.mem_top, "mem");
+  }
+
+  function tempColor(t){
+    if (t >= 75) return "#ff453a";
+    if (t >= 65) return "#ff9f0a";
+    if (t >= 55) return "#ffd60a";
+    return "#30d158";
+  }
+
+  function tempName(type){
+    if (TEMP_NAMES[type]) return TEMP_NAMES[type];
+    var m = /^cpu(\d+)-thermal$/.exec(type);
+    if (m) return "CPU " + m[1];
+    return type.replace("-thermal", "");
+  }
+
+  function buildCores(cores){
+    var box = $("cores");
+    if (!coreBuilt || box.children.length !== cores.length){
+      box.innerHTML = "";
+      cores.forEach(function(c){
+        var el = document.createElement("div");
+        el.className = "core";
+        el.innerHTML = '<div class="row"><span>CPU ' + c.id + '</span><b id="corePct' + c.id + '">0%</b></div>' +
+                       '<div class="meter"><i id="coreBar' + c.id + '"></i></div>';
+        box.appendChild(el);
+      });
+      coreBuilt = true;
+    }
+    cores.forEach(function(c){
+      var p = $("corePct" + c.id), b = $("coreBar" + c.id);
+      if (p) p.textContent = Math.round(c.usage) + "%";
+      if (b) b.style.width = Math.max(1.5, c.usage) + "%";
+    });
+  }
+
+  function renderClusters(clusters){
+    var box = $("clusters");
+    if (!clusterBuilt || box.children.length !== clusters.length){
+      box.innerHTML = "";
+      clusters.forEach(function(c, i){
+        var el = document.createElement("div");
+        el.className = "chip";
+        el.innerHTML = '<span id="clLab' + i + '"></span><b id="clFreq' + i + '"></b><em id="clGov' + i + '"></em>';
+        box.appendChild(el);
+      });
+      clusterBuilt = true;
+    }
+    clusters.forEach(function(c, i){
+      var cpus = (c.cpus || "").split(/\s+/).filter(Boolean).map(Number);
+      var label = "集群 " + i;
+      if (cpus.length){
+        var first = cpus[0], last = cpus[cpus.length - 1];
+        label = (first >= 6 ? "性能核 " : "核心 ") + first + (last !== first ? "–" + last : "");
+      }
+      $("clLab" + i).textContent = label;
+      $("clFreq" + i).textContent = c.cur_mhz + " MHz";
+      $("clGov" + i).textContent = "上限 " + c.max_mhz + " MHz · " + (c.governor || "--");
+    });
+  }
+
+  function tempRow(t){
+    var color = tempColor(t.temp);
+    var pct = clamp((t.temp - 20) / 70 * 100, 3, 100);
+    return '<div class="trow">' +
+      '<span class="tname">' + tempName(t.type) + '</span>' +
+      '<div class="tbar"><i style="width:' + pct.toFixed(0) + '%;background:' + color + '"></i></div>' +
+      '<span class="tval" style="color:' + color + '">' + t.temp.toFixed(1) + '°</span>' +
+      '</div>';
+  }
+
+  function renderTemps(temps){
+    if (!temps || !temps.length) return;
+    var byType = {};
+    temps.forEach(function(t){ byType[t.type] = t; });
+    var primary = [];
+    PRIMARY_ORDER.forEach(function(k){ if (byType[k]) primary.push(byType[k]); });
+    if (!primary.length) primary = temps.slice(0, 8);
+    var primTypes = {};
+    primary.forEach(function(t){ primTypes[t.type] = true; });
+    $("tempsPrimary").innerHTML = primary.map(tempRow).join("");
+
+    var extra = temps.filter(function(t){ return !primTypes[t.type]; })
+      .sort(function(a, b){ return b.temp - a.temp; });
+    var ex = $("tempsExtra");
+    if (tempAll) ex.innerHTML = extra.map(tempRow).join("");
+
+    var maxT = temps.reduce(function(m, t){ return Math.max(m, t.temp); }, 0);
+    $("tempHint").textContent = "最高 " + maxT.toFixed(1) + " °C";
+    $("tempToggle").textContent = tempAll ? "收起" : "全部 " + temps.length;
+    $("tempFoot").textContent = temps.length + " 个 thermal_zone 传感器 · 实时";
+  }
+
+  function renderBatt(b){
+    if (!b) return;
+    var cap = clamp(b.capacity, 0, 100);
+    var status = b.status || "";
+    var endLim = (b.end_limit != null) ? b.end_limit : 100;
+    var startLim = (b.start_limit != null) ? b.start_limit : 0;
+    var state = "未充电";
+    if (status === "Charging") state = "充电中";
+    else if (status === "Discharging") state = "放电中";
+    else if (status === "Full") state = "已充满";
+    else if (status === "Not charging") state = (cap >= endLim) ? "已限充" : "未充电";
+    var color = cap <= 20 ? "#ff453a" : (status === "Charging" ? "#30d158" : "#ffd60a");
+    setRing($("battRing"), cap, color);
+    $("battPct").textContent = Math.round(cap);
+    $("battState").textContent = state;
+    $("battTemp").textContent = "电池温度 " + (b.temp != null ? b.temp.toFixed(1) + " °C" : "--");
+    $("battVolt").textContent = b.voltage_v ? b.voltage_v.toFixed(2) + " V" : "--";
+    $("limitText").textContent = startLim + "% – " + endLim + "%";
+    $("limitZone").style.left = startLim + "%";
+    $("limitZone").style.width = Math.max(0, endLim - startLim) + "%";
+    $("limitMarker").style.left = cap + "%";
+    $("limitNote").textContent = "低于 " + startLim + "% 恢复充电 · 高于 " + endLim + "% 停止充电";
+  }
+
+  function renderMem(m){
+    setRing($("memRing"), m.used_pct, "#30d158");
+    $("memPct").textContent = Math.round(m.used_pct || 0);
+    $("memUsed").textContent = "已用 " + fmtKB(m.used_kb) + " / " + fmtKB(m.total_kb);
+    $("memHint").textContent = "共 " + fmtKB(m.total_kb);
+    var usedP = clamp(m.used_pct || 0, 0, 100);
+    var cacheP = clamp(100 * (m.cache_kb || 0) / (m.total_kb || 1), 0, 100 - usedP);
+    var stack = $("memStack");
+    var u = stack.querySelector(".used"), c = stack.querySelector(".cache");
+    if (u) u.style.width = usedP + "%";
+    if (c) c.style.width = cacheP + "%";
+    $("memUsedVal").textContent = fmtKB(m.used_kb);
+    $("memCacheVal").textContent = fmtKB(m.cache_kb);
+    $("swapBar").style.width = clamp(m.swap_pct || 0, 0, 100) + "%";
+    $("swapVal").textContent = m.swap_total_kb ? fmtKB(m.swap_used_kb) + " / " + fmtKB(m.swap_total_kb) : "无";
+  }
+
+  function renderDisk(d){
+    $("diskBar").style.width = clamp(d.pct || 0, 0, 100) + "%";
+    if (d.total){
+      $("diskVal").textContent = (d.used / 1073741824).toFixed(1) + " / " + (d.total / 1073741824).toFixed(0) + " GB";
+    } else {
+      $("diskVal").textContent = "--";
+    }
+  }
+
+  function renderGpu(g){
+    if (!g) return;
+    $("gpuModel").textContent = g.model || "GPU";
+    setRing($("gpuRing"), g.activity, "#bf5af2");
+    $("gpuAct").textContent = Math.round(g.activity || 0);
+    $("gpuFreq").textContent = g.cur_mhz + " MHz";
+    $("gpuMax").textContent = g.max_mhz + " MHz";
+    $("gpuGov").textContent = "调频策略 " + (g.governor || "--") + " · " + g.min_mhz + "–" + g.max_mhz + " MHz";
+  }
+
+  function renderNet(n){
+    $("netIface").textContent = n.iface || "--";
+    $("netDown").textContent = fmtRate(n.rx_bps);
+    $("netUp").textContent = fmtRate(n.tx_bps);
+    $("netTotal").textContent = "累计 ↓ " + fmtBytes(n.rx_total) + " · ↑ " + fmtBytes(n.tx_total);
+  }
+
+  function renderAll(s){
+    var sys = s.system || {};
+    $("hostname").textContent = sys.hostname || "sirius";
+    $("subtitle").textContent = "8se · Debian GNU/Linux 13 · " + (sys.arch || "aarch64") + " · 内核 " + (sys.kernel || "--");
+    $("uptime").textContent = fmtUptime(sys.uptime);
+    var load = sys.load || [0, 0, 0];
+    $("cpuHint").textContent = "负载 " + load.map(function(x){ return Number(x).toFixed(2); }).join("  ");
+
+    var cpu = s.cpu || {};
+    setRing($("cpuRing"), cpu.total, "#32d7ff");
+    $("cpuPct").textContent = Math.round(cpu.total || 0);
+    buildCores(cpu.cores || []);
+    renderClusters(cpu.clusters || []);
+
+    hist.cpu.push(cpu.total || 0); if (hist.cpu.length > HIST) hist.cpu.shift();
+    drawSpark($("cpuLine"), $("cpuArea"), hist.cpu, "#32d7ff", {min: 0, max: 100});
+
+    renderMem(s.memory || {});
+    renderDisk(s.disk || {});
+    renderProcs(s.proc || {});
+
+    var g = s.gpu || {activity: 0};
+    renderGpu(s.gpu || {});
+    hist.gpu.push(g.activity || 0); if (hist.gpu.length > HIST) hist.gpu.shift();
+    drawSpark($("gpuLine"), $("gpuArea"), hist.gpu, "#bf5af2", {min: 0, max: 100});
+
+    renderTemps(s.temps || []);
+    renderBatt(s.battery);
+
+    var net = s.net || {};
+    renderNet(net);
+    hist.rx.push(net.rx_bps || 0); if (hist.rx.length > HIST) hist.rx.shift();
+    hist.tx.push(net.tx_bps || 0); if (hist.tx.length > HIST) hist.tx.shift();
+    var maxNet = Math.max.apply(null, hist.rx.concat(hist.tx, [2048])) * 1.15;
+    drawSpark($("rxLine"), $("rxArea"), hist.rx, "#0a84ff", {min: 0, max: maxNet});
+    drawSpark($("txLine"), $("txArea"), hist.tx, "#30d158", {min: 0, max: maxNet});
+  }
+
+  function tick(){
+    fetch("/api/stats", {cache: "no-store"})
+      .then(function(r){ return r.json(); })
+      .then(function(s){
+        if (!s || !s.ok) throw new Error((s && s.error) || "bad snapshot");
+        lastData = s;
+        document.body.classList.remove("offline");
+        $("liveText").textContent = "实时";
+        renderAll(s);
+      })
+      .catch(function(){
+        document.body.classList.add("offline");
+        $("liveText").textContent = "连接中断";
+      });
+  }
+
+  function updateClock(){
+    var d = new Date();
+    var p = function(n){ return (n < 10 ? "0" : "") + n; };
+    $("clock").textContent = p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
+  }
+
+  $("tempToggle").addEventListener("click", function(){
+    tempAll = !tempAll;
+    var ex = $("tempsExtra");
+    ex.classList.toggle("open", tempAll);
+    if (lastData) renderTemps(lastData.temps || []);
+    if (tempAll) ex.scrollTop = 0;
+  });
+
+  ["cpuRing", "memRing", "gpuRing", "battRing"].forEach(function(id){ setRing($(id), 0); });
+  updateClock();
+  setInterval(updateClock, 1000);
+  tick();
+  setInterval(tick, 2000);
+})();
+</script>
+</body>
+</html>
